@@ -5,6 +5,17 @@ All notable changes are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-17
+
+### Added
+
+- Retry configuration for failed OpenObserve requests with `retry.enabled`, `retry.times`, and `retry.sleep` options. By default, connection errors, rate-limited (`429`) responses, and server errors (`5xx`) are retried.
+- `retry.when` option to override the retry condition with a boolean, a callable, or an invokable class name resolved from the container receiving the exception, pending request, and HTTP method. `null` uses the default condition, and invalid values throw an `InvalidArgumentException`.
+
+### Changed
+
+- `OpenObserveClient` accepts an optional retry configuration, and `CreateOpenObserveClient` and `OpenObserveConnectionTester` pass the channel's `retry` configuration through to it.
+
 ## [2.1.0] - 2026-11-06
 
 ### Added
@@ -54,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reusable `OpenObserveConnectionTester` for jobs and other application code.
 - Laravel Boost AI guidelines.
 
+[2.2.0]: https://github.com/SameOldNick/laravel-open-observe/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/SameOldNick/laravel-open-observe/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/SameOldNick/laravel-open-observe/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/SameOldNick/laravel-open-observe/compare/v1.0.0...v1.1.0
