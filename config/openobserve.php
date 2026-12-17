@@ -40,8 +40,9 @@ return [
         | attempts, and 'sleep' is the delay between attempts in milliseconds.
         |
         | 'when' overrides which failures are retried. It accepts a boolean, a
-        | callback receiving the exception, the pending request, and the HTTP
-        | method, or null to use the default condition described above.
+        | callback or invokable class name (resolved from the container) that
+        | receives the exception, pending request, and HTTP method, or null to
+        | use the default condition described above.
         |
         | Example:
         | 'when' => fn (\Throwable $e, $request, ?string $method) => $e->response?->status() === 503,

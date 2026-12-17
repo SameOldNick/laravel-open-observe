@@ -35,9 +35,10 @@ class OpenObserveClient
         private readonly ?array $retry = null,
     ) {
         $when = $this->retry['when'] ?? null;
+        $isInvokableClass = is_string($when) && class_exists($when) && method_exists($when, '__invoke');
 
-        if ($when !== null && ! is_bool($when) && ! is_callable($when)) {
-            throw new InvalidArgumentException('Retry "when" option must be a boolean, a callable, or null.');
+        if ($when !== null && ! is_bool($when) && ! is_callable($when) && ! $isInvokableClass) {
+            throw new InvalidArgumentException('Retry "when" option must be a boolean, a callable, an invokable class name, or null.');
         }
     }
 
@@ -103,6 +104,14 @@ class OpenObserveClient
             $sleep = (int) ($this->retry['sleep'] ?? 100);
             $when = $this->retry['when'] ?? null;
 
+            if (is_string($when) && class_exists($when) && method_exists($when, '__invoke')) {
+                $when = app($when);
+
+                if (! is_callable($when)) {
+                    throw new InvalidArgumentException('Retry "when" class must be invokable.');
+                }
+            }
+
             $request = $request->retry($times, $sleep, function (Throwable $exception, PendingRequest $request, ?string $method) use ($when) {
                 if ($when === null) {
                     return $this->shouldRetryHttpRequest($exception);
@@ -112,7 +121,7 @@ class OpenObserveClient
                     return (bool) $when($exception, $request, $method);
                 }
 
-                return $when;
+                return (bool) $when;
             });
         }
 

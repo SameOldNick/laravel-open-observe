@@ -14,6 +14,7 @@ use SameOldNick\OpenObserve\DTOs\ApiResponse;
 use SameOldNick\OpenObserve\Exceptions\InvalidResponse;
 use SameOldNick\OpenObserve\Support\ObservesOpenObserveClient;
 use SameOldNick\OpenObserve\Tests\Concerns\ApiResponsePayload;
+use SameOldNick\OpenObserve\Tests\Fixtures\RetriesClientErrors;
 use SameOldNick\OpenObserve\Tests\TestCase;
 use Throwable;
 
@@ -701,11 +702,41 @@ class OpenObserveClientTest extends TestCase
         }
     }
 
+    public function test_retries_client_errors_when_the_when_option_is_an_invokable_class(): void
+    {
+        Sleep::fake();
+
+        Http::fake([
+            '*' => Http::sequence()
+                ->push('Unauthorized', 401)
+                ->push($this->apiResponsePayload()),
+        ]);
+
+        $client = $this->makeClient(retry: [
+            'enabled' => true,
+            'times' => 3,
+            'sleep' => 1,
+            'when' => RetriesClientErrors::class,
+        ]);
+
+        $response = $client->sendSingleLog('application', '{"message":"class when"}');
+
+        $this->assertTrue($response->isSuccessful());
+        $this->assertCount(2, $client->getRequests());
+    }
+
     public function test_throws_invalid_argument_exception_when_the_when_option_is_invalid(): void
     {
         $this->expectException(InvalidArgumentException::class);
 
         $this->makeClient(retry: ['enabled' => true, 'times' => 3, 'sleep' => 1, 'when' => 'not-a-callable']);
+    }
+
+    public function test_throws_invalid_argument_exception_when_the_when_class_is_not_invokable(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->makeClient(retry: ['enabled' => true, 'times' => 3, 'sleep' => 1, 'when' => \stdClass::class]);
     }
 
     private function makeClient(

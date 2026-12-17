@@ -90,4 +90,4 @@ if (! $result->successful) {
 
 With `verify_response` enabled, a non-2xx response code or any failed entries throw a `RuntimeException`. HTTP and connection failures throw regardless of `verify_response`. Disable response verification only when body-level failures should be ignored.
 
-Retries are disabled by default. Set `retry.enabled` to `true` to retry connection errors, `429` responses, and `5xx` responses. `retry.times` is the total number of attempts, and `retry.sleep` is the delay in milliseconds between attempts. `retry.when` accepts a boolean or a callback receiving the exception, pending request, and HTTP method to override which failures are retried; `null` uses the default condition.
+Retries are disabled by default. Set `retry.enabled` to `true` to retry connection errors, `429` responses, and `5xx` responses. `retry.times` is the total number of attempts, and `retry.sleep` is the delay in milliseconds between attempts. `retry.when` accepts a boolean, a callback, or an invokable class name resolved from the container receiving the exception, pending request, and HTTP method to override which failures are retried; `null` uses the default condition.

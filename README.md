@@ -117,7 +117,7 @@ The following environment variables can be set in your `.env` file to configure 
 | `retry.enabled`                   | No       | Enables retrying failed requests. Defaults to `false`.                                                                                                            |
 | `retry.times`                     | No       | Total number of attempts, including the initial request. Defaults to `3`.                                                                                         |
 | `retry.sleep`                     | No       | Delay between attempts in milliseconds. Defaults to `100`.                                                                                                        |
-| `retry.when`                      | No       | A boolean or a callback that receives the exception, pending request, and HTTP method. Defaults to `null`, which retries connection errors, `429`, and `5xx` responses. |
+| `retry.when`                      | No       | A boolean, a callback, or an invokable class name (resolved from the container) that receives the exception, pending request, and HTTP method. Defaults to `null`, which retries connection errors, `429`, and `5xx` responses. |
 | `name`                            | No       | The logger name included in each log record. Defaults to `openobserve`.                                                                                           |
 | `level`                           | No       | The minimum Monolog level to send. Defaults to `debug`.                                                                                                           |
 | `bubble`                          | No       | Whether records may bubble to subsequent Monolog handlers. Defaults to `true`.                                                                                    |
@@ -151,7 +151,7 @@ Enable `retry` to retry requests that fail due to connection errors, rate limiti
 
 `times` is the total number of attempts, so `times => 3` makes up to three requests.
 
-Use `when` to override the failures that are retried. It accepts a boolean, a callback receiving the exception, the pending request, and the HTTP method, or `null` to use the default condition described above:
+Use `when` to override the failures that are retried. It accepts a boolean, a callback or invokable class name (resolved from the container) receiving the exception, the pending request, and the HTTP method, or `null` to use the default condition described above:
 
 ```php
 'retry' => [
