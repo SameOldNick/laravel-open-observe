@@ -18,6 +18,7 @@ class CreateOpenObserveClient
     public function build(array $config): OpenObserveClient
     {
         $token = Arr::get($config, 'auth.token');
+        $retry = Arr::get($config, 'retry');
 
         return new OpenObserveClient(
             baseUrl: Arr::get($config, 'base_url', ''),
@@ -26,6 +27,7 @@ class CreateOpenObserveClient
             password: Arr::get($config, 'auth.password'),
             options: Arr::get($config, 'http_options'),
             token: is_string($token) && $token !== '' ? $token : null,
+            retry: is_array($retry) ? $retry : null,
         );
     }
 

@@ -5,6 +5,7 @@ namespace SameOldNick\OpenObserve\Tests\Unit;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use SameOldNick\OpenObserve\DTOs\ApiResponse;
@@ -123,6 +124,25 @@ class OpenObserveConnectionTesterTest extends TestCase
         $this->assertSame('test-stream', $result->stream);
         $this->assertNull($result->response);
         $this->assertInstanceOf(ConnectionException::class, $result->exception);
+    }
+
+    public function test_retries_failed_requests_when_configured(): void
+    {
+        Sleep::fake();
+
+        Http::fake([
+            '*' => Http::sequence()
+                ->push('Server error', 500)
+                ->push($this->apiResponsePayload()),
+        ]);
+
+        $config = $this->channelConfig();
+        $config['retry'] = ['enabled' => true, 'times' => 3, 'sleep' => 1];
+
+        $result = (new OpenObserveConnectionTester)->test($config);
+
+        $this->assertTrue($result->successful);
+        Http::assertSentCount(2);
     }
 
     private function channelConfig(string $stream = 'test-stream'): array

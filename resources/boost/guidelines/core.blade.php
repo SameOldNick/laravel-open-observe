@@ -25,6 +25,12 @@ Prefer the registered driver in `config/logging.php`:
         'connect_timeout' => env('OPENOBSERVE_HTTP_CONNECT_TIMEOUT', 5),
         'verify_response' => env('OPENOBSERVE_VERIFY_RESPONSE', true),
     ],
+    'retry' => [
+        'enabled' => env('OPENOBSERVE_RETRY_ENABLED', false),
+        'times' => env('OPENOBSERVE_RETRY_TIMES', 3),
+        'sleep' => env('OPENOBSERVE_RETRY_SLEEP', 100),
+        'when' => null,
+    ],
     'level' => env('OPENOBSERVE_LOG_LEVEL', 'debug'),
     'bubble' => true,
 ],
@@ -83,3 +89,5 @@ if (! $result->successful) {
 ### Failure behavior
 
 With `verify_response` enabled, a non-2xx response code or any failed entries throw a `RuntimeException`. HTTP and connection failures throw regardless of `verify_response`. Disable response verification only when body-level failures should be ignored.
+
+Retries are disabled by default. Set `retry.enabled` to `true` to retry connection errors, `429` responses, and `5xx` responses. `retry.times` is the total number of attempts, and `retry.sleep` is the delay in milliseconds between attempts. `retry.when` accepts a boolean or a callback receiving the exception, pending request, and HTTP method to override which failures are retried; `null` uses the default condition.

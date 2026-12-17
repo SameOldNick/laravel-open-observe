@@ -61,6 +61,7 @@ class OpenObserveConnectionTester
         $password = Arr::get($config, 'auth.password');
         $token = Arr::get($config, 'auth.token');
         $options = Arr::get($config, 'http_options');
+        $retry = Arr::get($config, 'retry');
 
         $client = new ObservesOpenObserveClient(
             baseUrl: (string) ($config['base_url'] ?? ''),
@@ -69,6 +70,7 @@ class OpenObserveConnectionTester
             password: is_string($password) && $password !== '' ? $password : null,
             options: is_array($options) ? $options : null,
             token: is_string($token) && $token !== '' ? $token : null,
+            retry: is_array($retry) ? $retry : null,
         );
 
         if ($onRequest) {

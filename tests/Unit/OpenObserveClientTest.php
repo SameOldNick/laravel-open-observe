@@ -3,9 +3,11 @@
 namespace SameOldNick\OpenObserve\Tests\Unit;
 
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use InvalidArgumentException;
 use RuntimeException;
 use SameOldNick\OpenObserve\DTOs\ApiResponse;
@@ -13,6 +15,7 @@ use SameOldNick\OpenObserve\Exceptions\InvalidResponse;
 use SameOldNick\OpenObserve\Support\ObservesOpenObserveClient;
 use SameOldNick\OpenObserve\Tests\Concerns\ApiResponsePayload;
 use SameOldNick\OpenObserve\Tests\TestCase;
+use Throwable;
 
 class OpenObserveClientTest extends TestCase
 {
@@ -448,6 +451,263 @@ class OpenObserveClientTest extends TestCase
         $this->makeClient()->sendSingleLog('application', '{"message":"offline"}');
     }
 
+    public function test_retries_connection_failures_when_enabled(): void
+    {
+        Sleep::fake();
+
+        Http::fake([
+            '*' => Http::sequence()
+                ->pushFailedConnection('Connection timed out')
+                ->push($this->apiResponsePayload()),
+        ]);
+
+        $client = $this->makeClient(retry: ['enabled' => true, 'times' => 3, 'sleep' => 1]);
+
+        $response = $client->sendSingleLog('application', '{"message":"retry"}');
+
+        $this->assertTrue($response->isSuccessful());
+        $this->assertCount(2, $client->getRequests());
+        $this->assertCount(1, $client->getResponses());
+    }
+
+    public function test_retries_server_errors_when_enabled(): void
+    {
+        Sleep::fake();
+
+        Http::fake([
+            '*' => Http::sequence()
+                ->push('Server error', 500)
+                ->push($this->apiResponsePayload()),
+        ]);
+
+        $client = $this->makeClient(retry: ['enabled' => true, 'times' => 3, 'sleep' => 1]);
+
+        $response = $client->sendSingleLog('application', '{"message":"retry"}');
+
+        $this->assertTrue($response->isSuccessful());
+        $this->assertCount(2, $client->getRequests());
+        $this->assertCount(2, $client->getResponses());
+    }
+
+    public function test_retries_rate_limited_responses_when_enabled(): void
+    {
+        Sleep::fake();
+
+        Http::fake([
+            '*' => Http::sequence()
+                ->push('Too Many Requests', 429)
+                ->push($this->apiResponsePayload()),
+        ]);
+
+        $client = $this->makeClient(retry: ['enabled' => true, 'times' => 3, 'sleep' => 1]);
+
+        $response = $client->sendSingleLog('application', '{"message":"retry"}');
+
+        $this->assertTrue($response->isSuccessful());
+        $this->assertCount(2, $client->getRequests());
+    }
+
+    public function test_does_not_retry_client_errors(): void
+    {
+        Sleep::fake();
+
+        Http::fake([
+            '*' => Http::sequence()
+                ->push('Unauthorized', 401)
+                ->push($this->apiResponsePayload()),
+        ]);
+
+        $client = $this->makeClient(retry: ['enabled' => true, 'times' => 3, 'sleep' => 1]);
+
+        try {
+            $client->sendSingleLog('application', '{"message":"unauthorized"}');
+            $this->fail('Expected a RequestException to be thrown.');
+        } catch (RequestException) {
+            $this->assertCount(1, $client->getRequests());
+        }
+    }
+
+    public function test_stops_retrying_after_the_configured_attempts(): void
+    {
+        Sleep::fake();
+
+        Http::fake([
+            '*' => Http::sequence()
+                ->push('Server error', 500)
+                ->push('Server error', 500)
+                ->push($this->apiResponsePayload()),
+        ]);
+
+        $client = $this->makeClient(retry: ['enabled' => true, 'times' => 2, 'sleep' => 1]);
+
+        try {
+            $client->sendSingleLog('application', '{"message":"exhausted"}');
+            $this->fail('Expected a RequestException to be thrown.');
+        } catch (RequestException) {
+            $this->assertCount(2, $client->getRequests());
+        }
+    }
+
+    public function test_does_not_retry_when_disabled(): void
+    {
+        Sleep::fake();
+
+        Http::fake([
+            '*' => Http::sequence()
+                ->push('Server error', 500)
+                ->push($this->apiResponsePayload()),
+        ]);
+
+        $client = $this->makeClient(retry: ['enabled' => false, 'times' => 3, 'sleep' => 1]);
+
+        try {
+            $client->sendSingleLog('application', '{"message":"disabled"}');
+            $this->fail('Expected a RequestException to be thrown.');
+        } catch (RequestException) {
+            $this->assertCount(1, $client->getRequests());
+        }
+    }
+
+    public function test_does_not_retry_when_the_enabled_flag_is_missing(): void
+    {
+        Sleep::fake();
+
+        Http::fake([
+            '*' => Http::sequence()
+                ->push('Server error', 500)
+                ->push($this->apiResponsePayload()),
+        ]);
+
+        $client = $this->makeClient(retry: ['times' => 3, 'sleep' => 1]);
+
+        try {
+            $client->sendSingleLog('application', '{"message":"missing enabled"}');
+            $this->fail('Expected a RequestException to be thrown.');
+        } catch (RequestException) {
+            $this->assertCount(1, $client->getRequests());
+        }
+    }
+
+    public function test_uses_the_built_in_condition_when_the_when_option_is_null(): void
+    {
+        Sleep::fake();
+
+        Http::fake([
+            '*' => Http::sequence()
+                ->push('Server error', 500)
+                ->push($this->apiResponsePayload()),
+        ]);
+
+        $client = $this->makeClient(retry: ['enabled' => true, 'times' => 3, 'sleep' => 1, 'when' => null]);
+
+        $response = $client->sendSingleLog('application', '{"message":"default when"}');
+
+        $this->assertTrue($response->isSuccessful());
+        $this->assertCount(2, $client->getRequests());
+    }
+
+    public function test_uses_a_custom_when_callback_to_decide_retries(): void
+    {
+        Sleep::fake();
+
+        Http::fake([
+            '*' => Http::sequence()
+                ->push('Server error', 500)
+                ->push($this->apiResponsePayload()),
+        ]);
+
+        $received = [];
+        $client = $this->makeClient(retry: [
+            'enabled' => true,
+            'times' => 3,
+            'sleep' => 1,
+            'when' => function (Throwable $exception, PendingRequest $request, ?string $method) use (&$received): bool {
+                $received = [$exception, $request, $method];
+
+                return false;
+            },
+        ]);
+
+        try {
+            $client->sendSingleLog('application', '{"message":"custom when"}');
+            $this->fail('Expected a RequestException to be thrown.');
+        } catch (RequestException) {
+            $this->assertCount(1, $client->getRequests());
+        }
+
+        $this->assertInstanceOf(RequestException::class, $received[0]);
+        $this->assertInstanceOf(PendingRequest::class, $received[1]);
+        $this->assertSame('POST', $received[2]);
+    }
+
+    public function test_retries_client_errors_when_the_when_callback_returns_true(): void
+    {
+        Sleep::fake();
+
+        Http::fake([
+            '*' => Http::sequence()
+                ->push('Unauthorized', 401)
+                ->push($this->apiResponsePayload()),
+        ]);
+
+        $client = $this->makeClient(retry: [
+            'enabled' => true,
+            'times' => 3,
+            'sleep' => 1,
+            'when' => fn (Throwable $exception): bool => $exception instanceof RequestException,
+        ]);
+
+        $response = $client->sendSingleLog('application', '{"message":"callback retries"}');
+
+        $this->assertTrue($response->isSuccessful());
+        $this->assertCount(2, $client->getRequests());
+    }
+
+    public function test_retries_client_errors_when_the_when_option_is_true(): void
+    {
+        Sleep::fake();
+
+        Http::fake([
+            '*' => Http::sequence()
+                ->push('Unauthorized', 401)
+                ->push($this->apiResponsePayload()),
+        ]);
+
+        $client = $this->makeClient(retry: ['enabled' => true, 'times' => 3, 'sleep' => 1, 'when' => true]);
+
+        $response = $client->sendSingleLog('application', '{"message":"when true"}');
+
+        $this->assertTrue($response->isSuccessful());
+        $this->assertCount(2, $client->getRequests());
+    }
+
+    public function test_does_not_retry_server_errors_when_the_when_option_is_false(): void
+    {
+        Sleep::fake();
+
+        Http::fake([
+            '*' => Http::sequence()
+                ->push('Server error', 500)
+                ->push($this->apiResponsePayload()),
+        ]);
+
+        $client = $this->makeClient(retry: ['enabled' => true, 'times' => 3, 'sleep' => 1, 'when' => false]);
+
+        try {
+            $client->sendSingleLog('application', '{"message":"when false"}');
+            $this->fail('Expected a RequestException to be thrown.');
+        } catch (RequestException) {
+            $this->assertCount(1, $client->getRequests());
+        }
+    }
+
+    public function test_throws_invalid_argument_exception_when_the_when_option_is_invalid(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->makeClient(retry: ['enabled' => true, 'times' => 3, 'sleep' => 1, 'when' => 'not-a-callable']);
+    }
+
     private function makeClient(
         string $baseUrl = 'https://openobserve.test',
         string $organization = 'default',
@@ -455,6 +715,7 @@ class OpenObserveClientTest extends TestCase
         ?string $password = 'secret',
         ?array $options = null,
         ?string $token = null,
+        ?array $retry = null,
     ): ObservesOpenObserveClient {
         return new ObservesOpenObserveClient(
             baseUrl: $baseUrl,
@@ -463,6 +724,7 @@ class OpenObserveClientTest extends TestCase
             password: $password,
             options: $options,
             token: $token,
+            retry: $retry,
         );
     }
 }

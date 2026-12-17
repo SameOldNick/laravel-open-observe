@@ -11,6 +11,7 @@ A Laravel package for sending application logs to [OpenObserve](https://openobse
 - [Installation](#installation)
 - [Configuration](#configuration)
   - [Configuration options](#configuration-options)
+  - [Retrying failed requests](#retrying-failed-requests)
   - [Response verification and failures](#response-verification-and-failures)
   - [Exception reporting](#exception-reporting)
 - [Usage](#usage)
@@ -69,6 +70,12 @@ return [
                 'connect_timeout' => env('OPENOBSERVE_HTTP_CONNECT_TIMEOUT', 5),
                 'verify_response' => env('OPENOBSERVE_VERIFY_RESPONSE', true),
             ],
+            'retry' => [
+                'enabled' => env('OPENOBSERVE_RETRY_ENABLED', false),
+                'times' => env('OPENOBSERVE_RETRY_TIMES', 3),
+                'sleep' => env('OPENOBSERVE_RETRY_SLEEP', 100),
+                'when' => null,
+            ],
             'level' => env('OPENOBSERVE_LOG_LEVEL', 'debug'),
             'bubble' => true,
         ],
@@ -91,6 +98,9 @@ The following environment variables can be set in your `.env` file to configure 
 #OPENOBSERVE_TOKEN="Basic <base64-encoded-username:password>"
 #OPENOBSERVE_HTTP_TIMEOUT=5
 #OPENOBSERVE_HTTP_CONNECT_TIMEOUT=5
+#OPENOBSERVE_RETRY_ENABLED=false
+#OPENOBSERVE_RETRY_TIMES=3
+#OPENOBSERVE_RETRY_SLEEP=100
 ```
 
 ### Configuration options
@@ -104,6 +114,10 @@ The following environment variables can be set in your `.env` file to configure 
 | `auth.token`                      | No       | Full `Authorization` header value (including the scheme), such as the one copied from an ingest token. Takes precedence over `auth.username` and `auth.password`. |
 | `http_options`                    | No       | Options passed to Laravel's HTTP client, such as `timeout` and `connect_timeout`.                                                                                 |
 | `http_options.verify_response`    | No       | Verifies the OpenObserve response body. Defaults to `true`.                                                                                                       |
+| `retry.enabled`                   | No       | Enables retrying failed requests. Defaults to `false`.                                                                                                            |
+| `retry.times`                     | No       | Total number of attempts, including the initial request. Defaults to `3`.                                                                                         |
+| `retry.sleep`                     | No       | Delay between attempts in milliseconds. Defaults to `100`.                                                                                                        |
+| `retry.when`                      | No       | A boolean or a callback that receives the exception, pending request, and HTTP method. Defaults to `null`, which retries connection errors, `429`, and `5xx` responses. |
 | `name`                            | No       | The logger name included in each log record. Defaults to `openobserve`.                                                                                           |
 | `level`                           | No       | The minimum Monolog level to send. Defaults to `debug`.                                                                                                           |
 | `bubble`                          | No       | Whether records may bubble to subsequent Monolog handlers. Defaults to `true`.                                                                                    |
@@ -121,6 +135,34 @@ OpenObserve presents ingest tokens as a complete `Authorization` header value, s
 ```
 
 The value is used verbatim as the `Authorization` header, so include the scheme (`Basic `, `Bearer `, and so on). When `auth.token` is set, `auth.username` and `auth.password` are ignored.
+
+### Retrying failed requests
+
+Enable `retry` to retry requests that fail due to connection errors, rate limiting (`429`), or server errors (`5xx`). Client errors such as `400` or `401` are not retried. When retries are exhausted, the final failure is thrown as usual.
+
+```php
+'retry' => [
+    'enabled' => env('OPENOBSERVE_RETRY_ENABLED', true),
+    'times' => env('OPENOBSERVE_RETRY_TIMES', 3),
+    'sleep' => env('OPENOBSERVE_RETRY_SLEEP', 100),
+    'when' => null,
+],
+```
+
+`times` is the total number of attempts, so `times => 3` makes up to three requests.
+
+Use `when` to override the failures that are retried. It accepts a boolean, a callback receiving the exception, the pending request, and the HTTP method, or `null` to use the default condition described above:
+
+```php
+'retry' => [
+    'enabled' => true,
+    'times' => 3,
+    'sleep' => 100,
+    // Only retry service unavailable responses.
+    'when' => fn (Throwable $exception, PendingRequest $request, ?string $method) => $exception instanceof RequestException
+        && $exception->response->status() === 503,
+],
+```
 
 ### Response verification and failures
 

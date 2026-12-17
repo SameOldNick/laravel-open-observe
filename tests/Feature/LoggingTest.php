@@ -6,6 +6,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Sleep;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use SameOldNick\OpenObserve\Tests\Concerns\ApiResponsePayload;
@@ -105,6 +106,28 @@ class LoggingTest extends TestCase
         $this->expectExceptionMessage('Failed to send log to OpenObserve');
 
         Log::channel($channel)->info('Test log message');
+    }
+
+    #[DataProvider('driverChannels')]
+    public function test_logging_to_open_observe_retries_failed_requests(string $channel): void
+    {
+        Sleep::fake();
+
+        config()->set("logging.channels.{$channel}.retry", [
+            'enabled' => true,
+            'times' => 3,
+            'sleep' => 1,
+        ]);
+
+        Http::fake([
+            '*' => Http::sequence()
+                ->push('Server error', 500)
+                ->push($this->apiResponsePayload()),
+        ]);
+
+        Log::channel($channel)->info('Test log message');
+
+        Http::assertSentCount(2);
     }
 
     #[DataProvider('driverChannels')]

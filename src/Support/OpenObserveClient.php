@@ -2,16 +2,28 @@
 
 namespace SameOldNick\OpenObserve\Support;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use InvalidArgumentException;
 use SameOldNick\OpenObserve\DTOs\ApiResponse;
+use Throwable;
 
 class OpenObserveClient
 {
     /**
      * Create a new class instance.
+     *
+     * @param  string  $baseUrl  The base URL of the OpenObserve instance.
+     * @param  string  $organization  The organization name.
+     * @param  string|null  $username  The username for basic authentication (optional).
+     * @param  string|null  $password  The password for basic authentication (optional).
+     * @param  array|null  $options  Additional HTTP client options (optional).
+     * @param  string|null  $token  The authorization token for Bearer authentication (optional).
+     * @param  array<string, mixed>|null  $retry  Retry configuration (optional).
+     *                                            Example: ['enabled' => true, 'times' => 3, 'sleep' => 100, 'when' => null]
      */
     public function __construct(
         private readonly string $baseUrl,
@@ -20,8 +32,13 @@ class OpenObserveClient
         private readonly ?string $password,
         private readonly ?array $options = null,
         private readonly ?string $token = null,
+        private readonly ?array $retry = null,
     ) {
-        //
+        $when = $this->retry['when'] ?? null;
+
+        if ($when !== null && ! is_bool($when) && ! is_callable($when)) {
+            throw new InvalidArgumentException('Retry "when" option must be a boolean, a callable, or null.');
+        }
     }
 
     /**
@@ -81,7 +98,39 @@ class OpenObserveClient
             $request = $request->withOptions($this->options);
         }
 
+        if ($this->retry !== null && ($this->retry['enabled'] ?? false)) {
+            $times = (int) ($this->retry['times'] ?? 3);
+            $sleep = (int) ($this->retry['sleep'] ?? 100);
+            $when = $this->retry['when'] ?? null;
+
+            $request = $request->retry($times, $sleep, function (Throwable $exception, PendingRequest $request, ?string $method) use ($when) {
+                if ($when === null) {
+                    return $this->shouldRetryHttpRequest($exception);
+                }
+
+                if (is_callable($when)) {
+                    return (bool) $when($exception, $request, $method);
+                }
+
+                return $when;
+            });
+        }
+
         return $request->baseUrl($this->baseUrl);
+    }
+
+    /**
+     * Determine if the HTTP request should be retried.
+     */
+    protected function shouldRetryHttpRequest(Throwable $exception): bool
+    {
+        if ($exception instanceof ConnectionException) {
+            return true;
+        }
+
+        // Retry rate-limited (429) and server error (5xx) responses.
+        return $exception instanceof RequestException
+            && ($exception->response->serverError() || $exception->response->status() === 429);
     }
 
     /**

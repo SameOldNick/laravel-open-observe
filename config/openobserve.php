@@ -32,6 +32,30 @@ return [
 
         /*
         |--------------------------------------------------------------------------
+        | Retry Configuration
+        |--------------------------------------------------------------------------
+        |
+        | Retries failed requests caused by connection errors, rate limiting
+        | (429), and server errors (5xx). 'times' is the total number of
+        | attempts, and 'sleep' is the delay between attempts in milliseconds.
+        |
+        | 'when' overrides which failures are retried. It accepts a boolean, a
+        | callback receiving the exception, the pending request, and the HTTP
+        | method, or null to use the default condition described above.
+        |
+        | Example:
+        | 'when' => fn (\Throwable $e, $request, ?string $method) => $e->response?->status() === 503,
+        |
+        */
+        'retry' => [
+            'enabled' => env('OPENOBSERVE_RETRY_ENABLED', false),
+            'times' => env('OPENOBSERVE_RETRY_TIMES', 3),
+            'sleep' => env('OPENOBSERVE_RETRY_SLEEP', 100),
+            'when' => null,
+        ],
+
+        /*
+        |--------------------------------------------------------------------------
         | Should Report Closure
         |--------------------------------------------------------------------------
         |
